@@ -4,7 +4,7 @@ compatibility_date = "2026-01-01"
 workers_dev = false
 
 [triggers]
-crons = ["17 0 * * *", "17 4 * * *", "17 9 * * *", "37 13 * * *"]
+crons = ["17 0,4,9 * * *", "37 13 * * *"]
 
 [vars]
 GITHUB_OWNER = "superjmjm"
