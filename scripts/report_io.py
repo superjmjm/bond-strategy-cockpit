@@ -381,8 +381,9 @@ def fetch_drive_only(drive, folder):
     known = {row["report_id"] for row in json.loads(anchored.read_bytes())} if anchored.exists() else set()
     today = datetime.now(CN).date()
     cutoff = today - timedelta(days=56)
+    all_rows = list_pdfs(drive, folder)
     manuals, weekly, failures = [], [], []
-    for row in list_pdfs(drive, folder):
+    for row in all_rows:
         name = row["name"]
         try:
             if manual_identity(name):
@@ -422,7 +423,7 @@ def fetch_drive_only(drive, folder):
         historical = recover_history(drive, cutoff, today, set(), known, None, failures=failures)
     except Exception as exc:
         failures.append(f"Drive catalog: {type(exc).__name__}")
-    print(f"Drive only: manual={counts[0]}, folder_weeklies={counts[1]}, catalog={historical}, NXNY requests=0")
+    print(f"Drive only: listed={len(all_rows)}, matched_manual={len(manuals)}, manual={counts[0]}, folder_weeklies={counts[1]}, catalog={historical}, NXNY requests=0")
     if failures:
         print("::warning::Drive recovery incomplete: " + ", ".join(failures))
         return 2
