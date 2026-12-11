@@ -41,8 +41,9 @@
   const deltaBadge = v => {
     if (!v.vote_eligible) return '<span class="stale">仅展示·不计单期限票</span>';
     const gap = v.gap_weeks && v.gap_weeks > 1 ? `(${v.gap_weeks}周前)` : '';
-    if (v.delta === '更偏多') return `<span class="db u">▲ 更偏多${gap}</span>`;
-    if (v.delta === '更偏空') return `<span class="db d">▼ 更偏空${gap}</span>`;
+    const sp = (TMAP[v.tenor] || {}).type === 'spread';
+    if (v.delta === '更偏多') return `<span class="db u">▲ ${sp ? '更偏平' : '更偏多'}${gap}</span>`;
+    if (v.delta === '更偏空') return `<span class="db d">▼ ${sp ? '更偏陡' : '更偏空'}${gap}</span>`;
     if (v.delta === '维持') return `<span class="db k">维持${gap}</span>`;
     return '<span class="db n">新覆盖</span>';
   };
@@ -74,11 +75,12 @@
     const pos = c >= 0 ? `left:50%;width:${pct}%` : `left:${50 - pct}%;width:${pct}%`;
     return `<div class="cons"><span style="color:${consColor(c)}">${sgn(c, 2)}</span><div class="cbar"><i style="${pos};background:${consColor(c)}"></i></div><small>${consLabel(c, type)}</small></div>`;
   }
-  const stackBar = m => `<div class="sbw" title="偏多 ${m.bull} · 中性 ${m.neu} · 偏空 ${m.bear}"><div class="sb"><i class="b" style="flex:${m.bull}"></i><i class="n" style="flex:${m.neu}"></i><i class="r" style="flex:${m.bear}"></i></div><small>${m.bull} / ${m.neu} / ${m.bear}</small></div>`;
-  function deltaCell(d, up, down) {
+  const stackBar = m => `<div class="sbw" title="${m.type === 'spread' ? `看平 ${m.bull} · 中性 ${m.neu} · 看陡 ${m.bear}` : `偏多 ${m.bull} · 中性 ${m.neu} · 偏空 ${m.bear}`}"><div class="sb"><i class="b" style="flex:${m.bull}"></i><i class="n" style="flex:${m.neu}"></i><i class="r" style="flex:${m.bear}"></i></div><small>${m.bull} / ${m.neu} / ${m.bear}</small></div>`;
+  function deltaCell(d, up, down, type) {
     if (d == null) return '<span class="dF">—</span>';
     const a = d > .15 ? `<span class="dU">▲ ${sgn(d, 2)}</span>` : d < -.15 ? `<span class="dD">▼ ${sgn(d, 2)}</span>` : `<span class="dF">→ ${sgn(d, 2)}</span>`;
-    return `${a}<br><small class="dF">${up}家上调 · ${down}家下调</small>`;
+    const [uLab, dLab] = type === 'spread' ? ['更偏平', '更偏陡'] : ['上调', '下调'];
+    return `${a}<br><small class="dF">${up}家${uLab} · ${down}家${dLab}</small>`;
   }
   function spark(hist) {
     const W = 84, H = 26, yv = c => H / 2 - (c / 2) * (H / 2 - 2);
@@ -95,7 +97,8 @@
     txt += '。';
     if (sm.big_move) {
       const bm = sm.big_move;
-      txt += ` 边际变化最大的是 <b>${bm.tenor}</b>，共识分较上周 <b class="${bm.delta > 0 ? 'dU' : 'dD'}">${sgn(bm.delta, 2)}</b>（${bm.up}家上调、${bm.down}家下调）。`;
+      const sp = (TMAP[bm.tenor] || {}).type === 'spread';
+      txt += ` 边际变化最大的是 <b>${bm.tenor}</b>，共识分较上周 <b class="${bm.delta > 0 ? 'dU' : 'dD'}">${sgn(bm.delta, 2)}</b>（${bm.up}家${sp ? '更偏平' : '上调'}、${bm.down}家${sp ? '更偏陡' : '下调'}）。`;
     }
     if (sm.top_diverge) txt += ` <b>${sm.top_diverge.tenor}</b> 分歧最大（标准差 ${sm.top_diverge.disp.toFixed(2)}）。`;
     if (sm.top_layer) {
@@ -212,7 +215,7 @@
       <td>${m.cur != null ? `<b>${fy(m.type, m.cur)}</b><br><small class="${m.wchg < 0 ? 'ydn' : 'yup'}">${sgn(m.wchg, 1)}bp 周</small>` : '<span class="dF">未接行情</span>'}</td>
       <td>${consCell(m.cons, m.type)}</td>
       <td>${stackBar(m)}</td>
-      <td>${deltaCell(m.delta_cons, m.up, m.down)}</td>
+      <td>${deltaCell(m.delta_cons, m.up, m.down, m.type)}</td>
       <td>${spark(m.hist)}</td>
       <td>${m.med != null ? `<b>${fy(m.type, m.med)}</b>` : '<span class="dF">点位不足</span>'}<br><small class="dF">${m.n_tgt}/${m.n}家给点位${m.space != null ? ` · ${sgn(m.space, 0)}bp` : ''}</small></td>
       <td>${lvl(m.disp, .6, 1, ['低', '中', '高'])}</td>
@@ -235,7 +238,7 @@
     if (!list.length) return '<div class="empty">本周各期限样本不足或无显著分歧</div>';
     const side = (v, tp, cls) => `<div class="side ${cls}" data-vid="${v.id}"><b>${v.broker}</b>（${v.raw_tenor}） · <span style="color:${dirColor(v.direction)}">${dirLabel(v.direction, tp)}</span><br>目标 ${tgtTxt(v)} · ${v.action}<br>${v.drivers.map(dr => driverChip(dr)).join('')}</div>`;
     return list.map(m => `<div class="dv">
-      <div class="dvh"><b data-tenor="${m.tenor}" style="cursor:pointer">${m.tenor} ›</b><span class="lv hi">分歧度 ${m.disp.toFixed(2)}</span><small>${m.bull}多 / ${m.neu}中 / ${m.bear}空</small></div>
+      <div class="dvh"><b data-tenor="${m.tenor}" style="cursor:pointer">${m.tenor} ›</b><span class="lv hi">分歧度 ${m.disp.toFixed(2)}</span><small>${m.type === 'spread' ? `${m.bull}平 / ${m.neu}中 / ${m.bear}陡` : `${m.bull}多 / ${m.neu}中 / ${m.bear}空`}</small></div>
       <div class="dvb">${side(VMAP[m.hi_id], m.type, 'bu')}<div class="vs">VS</div>${side(VMAP[m.lo_id], m.type, 'be')}</div>
     </div>`).join('');
   }
@@ -267,7 +270,7 @@
       <div class="kpis">
         <div class="kpi"><label>${t.id} · 当前基准</label><b>${fy(t.type, m.cur)}</b><small class="${(m.wchg || 0) < 0 ? 'ydn' : 'yup'}">${m.cur != null ? `周 ${sgn(m.wchg, 1)}bp · 4周 ${sgn(m.mom4, 1)}bp` : '未接行情'}</small></div>
         <div class="kpi"><label>共识分（本周）</label><b style="color:${consColor(m.cons)}">${sgn(m.cons, 2)}</b><small>${consLabel(m.cons, t.type)} · 较上周 ${sgn(m.delta_cons, 2)}</small></div>
-        <div class="kpi"><label>多 / 中 / 空</label><b>${m.bull} / ${m.neu} / ${m.bear}</b><small>${m.up}家上调 · ${m.down}家下调</small></div>
+        <div class="kpi"><label>${t.type === 'spread' ? '看平 / 中 / 看陡' : '多 / 中 / 空'}</label><b>${m.bull} / ${m.neu} / ${m.bear}</b><small>${t.type === 'spread' ? `${m.up}家更偏平 · ${m.down}家更偏陡` : `${m.up}家上调 · ${m.down}家下调`}</small></div>
         <div class="kpi"><label>分歧度（标准差）</label><b>${m.disp != null ? m.disp.toFixed(2) : '样本不足'}</b><small>覆盖 ${m.n} 家（≥${S.min_sample_stats}家才评定）</small></div>
         <div class="kpi"><label>目标中位 / 隐含空间</label><b>${m.med != null ? fy(t.type, m.med) : '点位不足'}</b><small>${m.n_tgt}/${m.n}家给点位${m.space != null ? ` · ${sgn(m.space, 0)}bp` : ''}</small></div>
       </div>

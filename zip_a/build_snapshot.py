@@ -205,9 +205,9 @@ def build_snapshot(raw_views: list[dict[str, Any]], raw_yields: list[dict[str, A
     brokers = [{"name": k, "series": v} for k, v in brokers_map.items()]
     broker_idx = {b["name"]: i for i, b in enumerate(brokers)}
 
-    # 3) 补充 week_idx、mid、滚动4周 delta_vs_prev
+    # 3) 补充 week_idx、mid、滚动4周 delta_vs_prev（按券商+系列+期限隔离，避免跨系列误判转向）
     by_week: list[list[dict[str, Any]]] = [[] for _ in weeks]
-    last_seen: dict[tuple[str, str], tuple[int, int]] = {}  # (broker, tenor) -> (week_idx, dir)
+    last_seen: dict[tuple[str, str, str], tuple[int, int]] = {}  # (broker, series, tenor) -> (week_idx, dir)
 
     for v in views:
         wi = week_idx_map[v["week_mon"]]
@@ -217,7 +217,7 @@ def build_snapshot(raw_views: list[dict[str, Any]], raw_yields: list[dict[str, A
         else:
             v["mid"] = None
 
-        key = (v["broker"], v["tenor"])
+        key = (v["broker"], v["series"], v["tenor"])
         prev = last_seen.get(key)
         gap = ((date.fromisoformat(v["week_mon"])-date.fromisoformat(weeks[prev[0]]["mon"])).days//7) if prev is not None else None
         has_prev = gap is not None and 1 <= gap <= 4
