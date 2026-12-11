@@ -142,6 +142,62 @@ class ZipASnapshotTests(unittest.TestCase):
                 },
             )
 
+    def test_citic_month_end_substitute_maps_to_weekly_series(self):
+        from unittest.mock import patch
+        import report_scope
+
+        fname = "2026年12月债券策略聚焦—关注理财赎回与免税政策影响.pdf"
+        # Filename-only scan (report_io.py) returns truthy manual identity with unified weekly series
+        id_name = report_scope.manual_identity(fname)
+        self.assertIsNotNone(id_name)
+        self.assertEqual(id_name["broker"], "中信证券")
+        self.assertEqual(id_name["series"], "每周市场策略聚焦")
+        self.assertEqual(id_name["title"], "关注理财赎回与免税政策影响")
+        self.assertIsNone(id_name["report_date"])
+
+        # With PDF cover date extraction, report_date resolves cleanly and preserves continuous weekly delta chain
+        with patch.object(report_scope, "extract_pdf_cover_date", return_value="2026-11-30"):
+            id_full = report_scope.manual_identity(fname, pdf_bytes=b"%PDF-dummy")
+        self.assertEqual(id_full["report_date"], "2026-11-30")
+        self.assertEqual(id_full["series"], "每周市场策略聚焦")
+
+        snap = build_snapshot(
+            [
+                _make_view(
+                    broker="中信证券",
+                    series="每周市场策略聚焦",
+                    report_date="2026-11-23",
+                    tenor="10Y国债",
+                    direction=1,
+                    report_id="citic-w48",
+                ),
+                _make_view(
+                    broker=id_full["broker"],
+                    series=id_full["series"],
+                    report_date=id_full["report_date"],
+                    tenor="10Y国债",
+                    direction=0,
+                    report_id="citic-w49-monthly-sub",
+                ),
+                _make_view(
+                    broker="中信证券",
+                    series="每周市场策略聚焦",
+                    report_date="2026-12-07",
+                    tenor="10Y国债",
+                    direction=1,
+                    report_id="citic-w50",
+                ),
+            ],
+            [],
+        )
+        by_id = {v["report_id"]: v for v in snap["views"]}
+        self.assertEqual(by_id["citic-w49-monthly-sub"]["delta"], "更偏空")
+        self.assertEqual(by_id["citic-w49-monthly-sub"]["prev_dir"], 1)
+        self.assertEqual(by_id["citic-w49-monthly-sub"]["gap_weeks"], 1)
+        self.assertEqual(by_id["citic-w50"]["delta"], "更偏多")
+        self.assertEqual(by_id["citic-w50"]["prev_dir"], 0)
+        self.assertEqual(by_id["citic-w50"]["gap_weeks"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

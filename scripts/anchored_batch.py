@@ -16,9 +16,11 @@ sys.path.insert(0, str(ROOT / "pilot" / "anchored"))
 from reader import open_cache, read_report
 
 
-def identity(filename, history, listing=None):
-    manual = manual_identity(filename)
+def identity(filename, history, listing=None, *, pdf_bytes=None):
+    manual = manual_identity(filename, pdf_bytes=pdf_bytes)
     if manual:
+        if not manual.get("report_date"):
+            raise ValueError("Cannot establish report date from filename or PDF cover: " + filename)
         return manual
     listing = listing or {}
     title = listing.get("title", filename)
@@ -83,17 +85,28 @@ def main():
                 raise ValueError("Archive does not match published PDF digest")
             inputs.append((row["name"],raw))
     else:
-        inputs=((p.name,p.read_bytes()) for p in sorted(INBOX.glob("*.pdf")))
+        inputs=[(p.name,p.read_bytes()) for p in sorted(INBOX.glob("*.pdf"))]
     failed=0
+    pending=[]
+    for filename, raw in inputs:
+        rid=hashlib.sha256(raw).hexdigest()
+        if rid in known:
+            continue
+        try:
+            meta=identity(filename, history, listing.get(filename), pdf_bytes=raw)
+            pending.append((meta["report_date"], filename, rid, raw, meta))
+        except Exception as exc:
+            print("::error::",filename,type(exc).__name__,str(exc)[:220])
+            failed+=1
+    pending.sort(key=lambda item: (item[0], item[1]))
     with tempfile.TemporaryDirectory() as tmp:
         cache=open_cache(Path(tmp)/"calls.sqlite")
         try:
-            for filename, raw in inputs:
-                rid=hashlib.sha256(raw).hexdigest()
+            for _, filename, rid, raw, meta in pending:
                 if rid in known:
                     continue
                 try:
-                    result=read_report(raw,identity(filename, history, listing.get(filename)),cache)
+                    result=read_report(raw,meta,cache)
                     report=public_report(result,filename)
                     if filename in listing:
                         report["listing_pages"] = listing[filename]["pages"]

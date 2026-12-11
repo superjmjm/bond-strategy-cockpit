@@ -1,6 +1,6 @@
 """Limit report intake to the cockpit's covered weekly research series."""
 
-from datetime import datetime
+from datetime import date, datetime
 import re
 
 MANUAL_BROKER = "中信证券"
@@ -93,15 +93,70 @@ def weekly_broker(title, *, pages=None, channel="qh"):
     return None
 
 
-def manual_identity(filename):
+def extract_pdf_cover_date(pdf_bytes):
+    """Extract the official publication date from the cover or page-2 header of a PDF."""
+    if not pdf_bytes:
+        return None
+    from io import BytesIO
+    from pypdf import PdfReader
+
+    reader = PdfReader(BytesIO(pdf_bytes))
+    pages = [(reader.pages[i].extract_text() or "") for i in range(min(2, len(reader.pages)))]
+    for text in pages:
+        for pattern in (
+            r"中信证券研究部\s*(20\d{2})[./\-年]\s*(\d{1,2})[./\-月]\s*(\d{1,2})\s*日?",
+            r"策略聚焦\s*[｜|]\s*(20\d{2})[./\-]\s*(\d{1,2})[./\-]\s*(\d{1,2})",
+        ):
+            m = re.search(pattern, text)
+            if m:
+                try:
+                    return date(int(m[1]), int(m[2]), int(m[3])).isoformat()
+                except ValueError:
+                    continue
+    if pages:
+        for line in pages[0].splitlines():
+            if any(skip in line for skip in ("下载", "截至", "截止")):
+                continue
+            m = re.search(
+                r"(?<!\d)(20\d{2})(?:[./\-](\d{1,2})[./\-](\d{1,2})|年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日)(?!\d)",
+                line,
+            )
+            if m:
+                y = int(m[1])
+                mo = int(m[2] or m[4])
+                d = int(m[3] or m[5])
+                try:
+                    return date(y, mo, d).isoformat()
+                except ValueError:
+                    continue
+    return None
+
+
+def manual_identity(filename, *, pdf_bytes=None):
     if not filename.lower().endswith(".pdf") or non_pdf_suffix(filename) or any(c in filename for c in "/\\"):
         return None
     stem = filename[:-4].strip()
     series = "每周市场策略聚焦"
-    native = re.fullmatch(r"每周市场策略聚焦\s*(\d{8})\s*[-‐‑‒–—―－:：]+\s*(.+)", stem)
+    native = re.fullmatch(r"每周市场策略聚焦\s*(\d{8})?\s*[-‐‑‒–—―－:：]+\s*(.+)", stem)
     if native and native[2].strip():
-        day = datetime.strptime(native[1], "%Y%m%d").date()
-        return dict(broker=MANUAL_BROKER, series=series, title=native[2].strip(), report_date=day.isoformat())
+        report_date = (
+            datetime.strptime(native[1], "%Y%m%d").date().isoformat()
+            if native[1]
+            else (extract_pdf_cover_date(pdf_bytes) if pdf_bytes is not None else None)
+        )
+        return dict(broker=MANUAL_BROKER, series=series, title=native[2].strip(), report_date=report_date)
+    # 中信月末会发《YYYY年M月债券策略聚焦》替代当周《每周市场策略聚焦》，归入同一系列保持周度连续性
+    monthly_sub = re.fullmatch(
+        r"(?:\d{4}\s*年\s*\d{1,2}\s*月\s*)?债券策略聚焦\s*(\d{8})?\s*[-‐‑‒–—―－:：]+\s*(.+)",
+        stem,
+    )
+    if monthly_sub and monthly_sub[2].strip():
+        report_date = (
+            datetime.strptime(monthly_sub[1], "%Y%m%d").date().isoformat()
+            if monthly_sub[1]
+            else (extract_pdf_cover_date(pdf_bytes) if pdf_bytes is not None else None)
+        )
+        return dict(broker=MANUAL_BROKER, series=series, title=monthly_sub[2].strip(), report_date=report_date)
     publisher, _, subject = stem.partition("-")
     if covered_broker(publisher) != MANUAL_BROKER:
         return None
