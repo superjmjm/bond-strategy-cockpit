@@ -111,6 +111,7 @@ jobs:
       - name: Extract PDF and merge history
         id: extract
         env:
+          READING_LEDGER: bond
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           REVIEWED_REPORT_JSON: ${{ inputs.reviewed_extraction }}
         run: |
@@ -159,6 +160,13 @@ jobs:
         run: |
           echo "::error::Partial batch. Successful records are committed. Failed PDFs can be retried."
           exit 1
+      - name: Archive private reading usage
+        if: always() && !cancelled()
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GDRIVE_OAUTH_JSON: ${{ secrets.GDRIVE_OAUTH_JSON }}
+        run: python -m pilot.anchored.usage_ledger --flush
 
   benchmark:
     if: >-
@@ -220,6 +228,7 @@ jobs:
         env:
           GDRIVE_OAUTH_JSON: ${{ secrets.GDRIVE_OAUTH_JSON }}
           GDRIVE_FOLDER_ID: ${{ vars.GDRIVE_FOLDER_ID }}
+          READING_LEDGER: bond
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
           python scripts/anchored_batch.py --archive-id 6537477 --archive-id 6536545
@@ -231,6 +240,13 @@ jobs:
           git commit -m 'Publish first anchored production batch'
           git pull --rebase origin "$GITHUB_REF_NAME"
           git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
+      - name: Archive private reading usage
+        if: always() && !cancelled()
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GDRIVE_OAUTH_JSON: ${{ secrets.GDRIVE_OAUTH_JSON }}
+        run: python -m pilot.anchored.usage_ledger --flush
 
   pages-package:
     needs: [update, benchmark, first-production]

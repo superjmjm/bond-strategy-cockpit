@@ -66,6 +66,7 @@ jobs:
         id: publish
         if: ${{ !inputs.dry_run }}
         env:
+          READING_LEDGER: bond
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
           rc=0
@@ -95,3 +96,11 @@ jobs:
       - name: Flag incomplete extraction
         if: steps.publish.outputs.partial == '2' || steps.collect.outputs.partial == '2'
         run: exit 1
+      - name: Archive private reading usage
+        if: always() && !cancelled()
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GDRIVE_OAUTH_JSON: ${{ secrets.GDRIVE_OAUTH_JSON }}
+        run: python -m pilot.anchored.usage_ledger --flush
+

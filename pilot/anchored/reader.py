@@ -23,16 +23,23 @@ def digest(value):
 
 def ask(model,stage,prompt,payload,schema):
     from openai import OpenAI
-    with OpenAI(timeout=240,max_retries=0) as client:
-        response=client.chat.completions.create(model=model,reasoning_effort=REASONING_EFFORT,
-            messages=[{"role":"system","content":prompt},{"role":"user","content":encode(payload)}],
-            response_format={"type":"json_schema","json_schema":{"name":stage,"strict":True,"schema":schema}})
-    result=response.choices[0]
-    if result.finish_reason!="stop" or result.message.refusal:
-        raise ValueError(stage+" incomplete: "+result.finish_reason)
-    return json.loads(result.message.content),{"request_id":response.id,"model":response.model,
-            "requested_model":model,"reasoning_effort":REASONING_EFFORT,
-            "usage":response.usage.model_dump() if response.usage else None}
+    from contextlib import nullcontext
+    meter = nullcontext({})
+    if os.environ.get("READING_LEDGER") == "bond":
+        from usage_ledger import observe
+        meter = observe(model, REASONING_EFFORT, stage, payload, schema, 0, 0)
+    with meter as state:
+        with OpenAI(timeout=240,max_retries=0) as client:
+            response=client.chat.completions.create(model=model,reasoning_effort=REASONING_EFFORT,
+                messages=[{"role":"system","content":prompt},{"role":"user","content":encode(payload)}],
+                response_format={"type":"json_schema","json_schema":{"name":stage,"strict":True,"schema":schema}})
+        state["response"] = response
+        result=response.choices[0]
+        if result.finish_reason!="stop" or result.message.refusal:
+            raise ValueError(stage+" incomplete: "+result.finish_reason)
+        return json.loads(result.message.content),{"request_id":response.id,"model":response.model,
+                "requested_model":model,"reasoning_effort":REASONING_EFFORT,
+                "usage":response.usage.model_dump() if response.usage else None}
 
 def cached_call(db,model,stage,prompt,payload,schema,offline,invoke):
     key=digest([model,REASONING_EFFORT,stage,prompt,payload,schema])
