@@ -5,6 +5,7 @@ from jsonschema import validate, ValidationError
 from reader import finish, read_index, open_cache
 from test_reader import IDX, P, Q, R, card, slots
 from contract import STAGE2
+from vote_rules import public_excerpt
 
 
 def apply(text, **values):
@@ -20,7 +21,7 @@ class Attribution(unittest.TestCase):
     def test_shared_market_view_not_new_vote(self):
         idx = copy.deepcopy(IDX)
         idx["paragraphs"][1].update(heading="市场 / 超长债投资展望",
-                                    text="30 年国债：我们认为当前债市存在交易性机会。")
+                                    text="30 年国债：" + "回顾。" * 100 + "我们认为当前债市存在交易性\n机会。")
         ultra = card(raw_tenor="20年国开债", instrument_scope="品种利差",
                      action="品种利差窄幅波动", vote_basis="display", vote_eligible=False, vote_pids=[])
         portfolio = card(action="当前债市存在交易性机会", vote_eligible=False,
@@ -36,6 +37,10 @@ class Attribution(unittest.TestCase):
         self.assertIn("30年国债", cards[0]["action"])
         self.assertIn("品种利差", cards[0]["action"])
         self.assertEqual(cards[0]["evidence"][-1]["pid"], Q)
+        quote = public_excerpt(cards[0],cards[0]["evidence"][-1])
+        self.assertIn("交易性\n机会",quote["text"])
+        self.assertIn(quote["text"],idx["paragraphs"][1]["text"])
+        self.assertEqual(len(quote["text"]),180)
         self.assertEqual(run(), cards)
         idx["paragraphs"][1]["heading"] = "历史回顾"
         self.assertEqual(run()[0]["action"], ultra["action"])

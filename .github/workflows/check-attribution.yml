@@ -1,4 +1,4 @@
-name: Offline attribution checks
+name: Offline attribution and excerpt checks
 on:
   push:
     branches: [fix/bond-attribution-vote-20261215]
@@ -20,5 +20,6 @@ jobs:
       - run: pip install -q -r requirements.txt
       - run: python -m unittest discover -s pilot/anchored
       - run: python -m unittest discover -s tests
+      - run: python scripts/anchored_batch.py --help
       - run: python scripts/build_public.py "$RUNNER_TEMP/production-check" --production
       - run: git diff --exit-code -- anchored_reports.json dashboard_data.json

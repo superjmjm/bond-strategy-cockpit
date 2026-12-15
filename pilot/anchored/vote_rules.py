@@ -77,6 +77,11 @@ def link_outlook(cards, rows):
             continue
         if re.search(r"此前|上期|并非|不认为|不能认为|如果|假如|若|是否|未必|不代表|并不", text[:claim.end()]):
             continue
+        # Preserve a contiguous excerpt even when the thesis follows a long review.
+        match = re.search(r"\s*".join(map(re.escape, claim[0])), p["text"])
+        if not match or match.end() - match.start() > 180:
+            continue
+        ultra["outlook_anchor"] = (p["pid"], match.end())
         ultra["action"] = f'{label[1]}展望提到“{claim[0]}”，属债市整体判断，未据此投单边票。' + ultra["action"]
         ultra["raw_tenor"] += "；" + label[1] + "（展望背景）"
         ultra["instrument_scope"] += "；" + label[1] + "展望中的债市判断"
@@ -84,3 +89,11 @@ def link_outlook(cards, rows):
             ultra["evidence_pids"].append(p["pid"])
             ultra["evidence"].append({k:p[k] for k in ("pid","page","text")})
         break
+
+def public_excerpt(card, evidence):
+    """Return one original source slice, keeping the public 180-character cap."""
+    pid, end = card.get("outlook_anchor", (None, 0))
+    text = evidence["text"]
+    start = max(0, end - 180) if evidence["pid"] == pid else 0
+    return dict(page=evidence["page"], pid=evidence["pid"], text=text[start:start+180],
+                excerpt=len(text) > 180)
