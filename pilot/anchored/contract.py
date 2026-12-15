@@ -21,6 +21,7 @@ candidate = obj(core=TEXT, instruments=TEXT, action=TEXT, condition=TEXT, accoun
 STAGE1 = obj(candidates=array(candidate))
 driver = obj(layer=enum(*LAYERS), impact=enum("利多","利空","中性","不确定"), phrase=TEXT, pids=PIDS)
 card = obj(raw_tenor=TEXT, instrument_scope=TEXT, account_note=TEXT, vote_eligible=BOOL,
+           vote_basis=enum("single","neutral","curve","portfolio","display"), vote_pids=PIDS,
            direction={"type":"integer","enum":[-2,-1,0,1,2]}, action=TEXT, horizon=TEXT,
            target_low=NUMBER, target_high=NUMBER,
            target_unit={"anyOf":[enum("%","bp"),{"type":"null"}]}, target_note=TEXT,
