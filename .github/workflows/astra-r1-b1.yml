@@ -1,0 +1,110 @@
+name: Isolated Astra R1 b1
+on:
+  push:
+    branches: [trial/astra-r1-20261215]
+    paths: [.github/workflows/astra-r1-b1.yml]
+permissions:
+  contents: read
+jobs:
+  isolated:
+    if: github.run_attempt == 1 && !github.event.created && !github.event.forced
+    runs-on: ubuntu-latest
+    timeout-minutes: 26
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -r requirements.txt
+      - name: Private comparison only
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GDRIVE_OAUTH_JSON: ${{ secrets.GDRIVE_OAUTH_JSON }}
+          PYTHONPATH: .:pilot/anchored
+        run: |
+          python -u - <<'PY'
+          import json,os,hashlib,time,gzip,io,sys
+          from scripts.report_io import drive_service
+          from googleapiclient.http import MediaIoBaseUpload
+          from openai import OpenAI
+          from jsonschema import validate
+          D=drive_service().files()
+          api=OpenAI(max_retries=0,timeout=240)
+          sol='gpt-6.2-sol'
+          astra='gpt-6.3-astra'
+          encode=lambda x:json.dumps(x,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False)
+          sha=lambda raw:hashlib.sha256(raw).hexdigest()
+          def save(key,obj):
+              name='astra-r1-'+os.environ['GITHUB_RUN_ID']+'-'+key+'.json'
+              f=D.create(body={'name':name,'mimeType':'application/json'},fields='id,ownedByMe,shared').execute()
+              assert f['ownedByMe'] and not f.get('shared')
+              D.update(fileId=f['id'],media_body=MediaIoBaseUpload(io.BytesIO(encode(obj).encode()),mimetype='application/json')).execute(num_retries=2)
+              print('PRIVATE',key,f['id'])
+          def fail(t,e,tb):
+              print('STOP',t.__name__,getattr(e,'status_code',None),getattr(e,'code',None))
+              while tb:
+                  if tb.tb_frame.f_code.co_filename=='<stdin>': print('line',tb.tb_lineno)
+                  tb=tb.tb_next
+          sys.excepthook=fail
+          spent=0
+          def run(key,model,effort,stage,prompt,payload,schema,limit,images=(),known=0):
+              global spent
+              text=encode(payload)
+              inp=len(text.encode())+len(prompt.encode())+len(encode(schema).encode())+4096+len(images)*8192
+              if known: inp=min(inp,known*2+5000)
+              factor=4 if model==sol else 1
+              reserve=(10*inp+40*limit)/factor
+              if spent+reserve>budget: print('BUDGET',key,spent,reserve);return None
+              content=text
+              if images:
+                  content=[dict(type='text',text=text)]
+                  for img in images:
+                      content.extend([dict(type='text',text=f"[附：原报告第 {img['page']} 页图表快照]"),dict(type='image_url',image_url=dict(url=img['data_url'],detail='high'))])
+              print('BEGIN',key,reserve)
+              t=time.monotonic()
+              resp=api.chat.completions.create(model=model,reasoning_effort=effort,max_completion_tokens=limit,messages=[dict(role='system',content=prompt),dict(role='user',content=content)],response_format=dict(type='json_schema',json_schema=dict(name=stage,strict=True,schema=schema)))
+              elapsed=round(time.monotonic()-t,2)
+              u=resp.usage.model_dump()
+              p=u['prompt_tokens'];o=u['completion_tokens'];d=u['prompt_tokens_details'] or {}
+              c=d.get('cached_tokens') or 0;w=d.get('cache_write_tokens')
+              if w is None:w=p-c
+              spent+=(8*(p-c-w)+0.4*c+10*w+40*o)/factor
+              choice=resp.choices[0]
+              print('USAGE',key,p,c,w,o,elapsed,round(spent),choice.finish_reason)
+              result=json.loads(choice.message.content) if choice.finish_reason=='stop' and not choice.message.refusal else None
+              save(key,dict(response=result,usage=u,model=resp.model,seconds=elapsed,effort=effort,request_id=resp.id,hash=sha(encode([stage,prompt,payload,schema]).encode()),finish=choice.finish_reason))
+              assert p<=inp and spent<=budget
+              if result is not None:validate(result,schema)
+              return result
+          from reader import S2,STAGE2,digest,finish
+          budget=2700000
+          def fetch(name,h):
+              fs=D.list(q="trashed=false and name='"+name+"'",fields="files(id,ownedByMe,shared)").execute()['files']
+              assert len(fs)==1 and fs[0]['ownedByMe'] and not fs[0].get('shared')
+              raw=D.get_media(fileId=fs[0]['id']).execute()
+              assert sha(raw)==h
+              return raw
+          reg=json.loads(gzip.decompress(fetch('regression18-45561219683-input.json.gz','2e4717f229aeeafe2f14ff576226cfa45bb86222cb0c63e1a2c136e083c43fe9')))
+          blind=json.loads(gzip.decompress(fetch('blind-input-45567604895.json.gz','e75269143e0289792459d9a49f45ebae401bc3018762397545f325b02598c20c')))
+          queue=[]
+          for key,h in [["r2","aa1f2df67fbff8a3954e55fa48ab4ad33c9a0c63cc8488b8f491ce63491049de"],["r3","86eb0644f9b4d105ec5ec3465d807ee6b6d16a1c2838f71e541086d91857eb79"],["r10","243ce33ef43dc20a5911e57b0c81267b2f801e5508339c1dc7915d301c040107"],["u3","91408094ba314a87d8fe53cbf1db502f7477352694ef29061ef051745671fece"],["u4","a73b5f379c7a291986425d6bf1102b179704aa719f72a38a3bd232b57f50049b"],["u16","577871bb918b22e3e35aaeb7c7842542d4b71644e418893136159c14a5cce212"]]:
+              i=int(key[1:])
+              group='anchored-regression18-45565298653' if key[0]=='r' else 'blind-45567604895'
+              ref=json.loads(fetch(f'{group}-{i:02}.json',h))
+              ix=reg[i-1] if key[0]=='r' else blind[i-1][1]
+              m={k:ref['output'][k] for k in ['broker','series','title','report_date']}
+              assert ix['report_id']==ref['output']['report_id']
+              payload=dict(report=m,paragraphs=ix['paragraphs'],candidates=ref['candidates'])
+              rec=ref['receipts'][1]
+              assert digest([sol,'medium','stage2',S2,payload,STAGE2])==rec['input_hash']
+              queue.append((key,m,ix,payload,rec,ref))
+          print('MATCHED',len(queue))
+          assert api.models.retrieve(astra).id==astra
+          for key,m,ix,payload,rec,ref in queue:
+              result=run(key,astra,'medium','stage2',S2,payload,STAGE2,4500,known=rec['usage']['prompt_tokens'])
+              if result:
+                  save(key+'pair',[finish(m,ix,ref['candidates'],x) for x in (ref['review'],result)])
+          
+          PY
