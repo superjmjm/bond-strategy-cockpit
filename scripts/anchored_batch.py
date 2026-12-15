@@ -14,6 +14,7 @@ from report_scope import manual_identity, weekly_broker
 
 sys.path.insert(0, str(ROOT / "pilot" / "anchored"))
 from reader import open_cache, read_report
+from vote_rules import public_excerpt
 
 
 def identity(filename, history, listing=None, *, pdf_bytes=None):
@@ -49,8 +50,7 @@ def public_report(result, filename):
         item = {k:card[k] for k in ("bucket","raw_tenor","direction","vote_eligible","logic","action","cond",
                                     "account_note","horizon","target_low","target_high","target_unit","target_note",
                                     "risk","drivers","instrument_scope")}
-        item["evidence"] = [{"page":e["page"],"pid":e["pid"],"text":e["text"][:180],
-                             "excerpt":len(e["text"])>180} for e in card["evidence"]]
+        item["evidence"] = [public_excerpt(card, e) for e in card["evidence"]]
         report["cards"].append(item)
     return report
 

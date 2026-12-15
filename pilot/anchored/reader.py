@@ -10,6 +10,7 @@ from decimal import Decimal
 from pathlib import Path
 from jsonschema import validate
 from contract import STAGE1, STAGE2, SLOTS
+from vote_rules import vote_block, link_outlook
 from prompts import S1,S2
 from source import context,index_pdf
 
@@ -145,8 +146,20 @@ def finish(meta, index, candidates, review):
             warnings.append(dict(bucket=bucket,reason="目标区间待核",
                                  submitted=[card["target_low"],card["target_high"],card["target_unit"]]))
             card.update(target_low=None,target_high=None,target_unit=None)
+        primary = {pid:by_pid[pid] for pid in retained
+                   if pid in proposed["evidence_pids"] and not cover_only(by_pid[pid]["text"])}
+        if "vote_pids" in card:
+            # Exclude known metadata without allowing fabricated paragraph IDs.
+            card["vote_pids"] = [pid for pid in card["vote_pids"]
+                                 if pid not in by_pid or not cover_only(by_pid[pid]["text"])]
+        reason = vote_block(slot, card, primary)
+        if reason:
+            card["vote_eligible"] = False
+            card["action"] = f"仅展示（{reason}）。" + card["action"]
+            intercepted.append(dict(bucket=bucket, reason=reason, action="仅展示"))
         used.update(valid)
         cards.append(card)
+    link_outlook(cards, rows)
     remaining = {pid for candidate in candidates for pid in candidate["pids"]} - used
     clues = [dict(reason="候选原段未归入策略卡", evidence_pids=[pid], evidence=evidence([pid]))
              for pid in by_pid if pid in remaining]

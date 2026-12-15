@@ -16,7 +16,7 @@ def slots(**values):
     return dict(report_category="利率策略周报",**(dict.fromkeys(SLOTS)|values))
 
 def card(**values):
-    base = dict(raw_tenor="10年",instrument_scope="国债",account_note="",vote_eligible=True,
+    base = dict(raw_tenor="10年",instrument_scope="国债",account_note="",vote_eligible=True,vote_basis="neutral",vote_pids=[P],
                 direction=0,action="观望",horizon="短期",target_low=None,target_high=None,
                 target_unit=None,target_note="",cond="",risk="",logic="维持观望",drivers=[],evidence_pids=[P])
     return base|values
