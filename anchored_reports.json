@@ -29082,5 +29082,27 @@
       }
     ],
     "listing_pages": 12
+  },
+  {
+    "broker": "申万宏源证券",
+    "series": "机构行为观察周报",
+    "title": "机构行为观察周报：中长期利率债基久期抬升，理财破净率明显回落，银行机构行为偏多",
+    "report_date": "2026-12-19",
+    "report_id": "b5a3d20d49bf8786ffcc9926122dbc885ccf0aa9c3c89540d40f14ea5d5aad43",
+    "report_category": "其他",
+    "source_file": "6558202-申万宏源-机构行为观察周报：中长期利率债基久期抬升，理财破净率明显回落，银行机构行为偏多-261219.pdf",
+    "cards": [],
+    "listing_pages": 15
+  },
+  {
+    "broker": "申万宏源证券",
+    "series": "流动性观察周报",
+    "title": "流动性观察周报：资金价格回升，关注央行态度变化",
+    "report_date": "2026-12-19",
+    "report_id": "4b31e60c4be0c5ce8eacc648f44184d3b6e6879654a62bb751b16b6ebece9fb1",
+    "report_category": "资金流动性周报",
+    "source_file": "6558203-申万宏源-流动性观察周报：资金价格回升，关注央行态度变化-261219.pdf",
+    "cards": [],
+    "listing_pages": 11
   }
 ]
