@@ -6,7 +6,7 @@
     "1-3Y": 1.1,
     "5-7Y": 1.35,
     "10Y": 1.52,
-    "30Y": 1.97
+    "30Y": 1.95
   },
   "benchmark_note": "中债国债到期收益率曲线（财政部专栏）",
   "broker_aliases": {},
@@ -1931,7 +1931,7 @@
     }
   ],
   "radar_alerts": [],
-  "benchmark_as_of": "2026-12-21",
+  "benchmark_as_of": "2026-12-22",
   "benchmark_source_url": "https://yield.chinabond.com.cn/cbweb-czb-web/czb/moreInfo?locale=cn_ZH&nameType=1",
   "benchmark_history": {
     "2026-11-23": {
@@ -2779,6 +2779,12 @@
       "5-7Y": 1.35,
       "10Y": 1.52,
       "30Y": 1.97
+    },
+    "2026-12-22": {
+      "1-3Y": 1.1,
+      "5-7Y": 1.35,
+      "10Y": 1.52,
+      "30Y": 1.95
     }
   }
 }
