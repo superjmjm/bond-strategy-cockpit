@@ -127,11 +127,22 @@ jobs:
         if: inputs.reviewed_extraction != ''
         run: python scripts/verify_selected_report.py
       - name: Verify new report references before publication
-        if: env.NXNY_REPORT_ID == ''
+        if: inputs.reviewed_extraction == ''
         run: |
-          if git diff --quiet -- dashboard_data.json; then echo "No new report data"; exit 0; fi
-          git show HEAD:dashboard_data.json > "$RUNNER_TEMP/dashboard-before.json"
-          python scripts/verify_selected_report.py --previous "$RUNNER_TEMP/dashboard-before.json"
+          verified=0
+          if ! git diff --quiet -- dashboard_data.json; then
+            git show HEAD:dashboard_data.json > "$RUNNER_TEMP/dashboard-before.json"
+            python scripts/verify_selected_report.py --previous "$RUNNER_TEMP/dashboard-before.json"
+            verified=1
+          fi
+          if ! git diff --quiet -- anchored_reports.json; then
+            git show HEAD:anchored_reports.json > "$RUNNER_TEMP/anchored-before.json"
+            python scripts/verify_selected_report.py --anchored-previous "$RUNNER_TEMP/anchored-before.json"
+            verified=1
+          fi
+          if [[ "$verified" == "0" ]]; then
+            echo "No new report data"
+          fi
       - name: Verify the Drive batch can build the public A snapshot
         if: env.DRIVE_ONLY == 'true'
         run: python scripts/build_public.py "$RUNNER_TEMP/drive-proof" --production

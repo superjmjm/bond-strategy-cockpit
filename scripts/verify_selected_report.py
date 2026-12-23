@@ -1,10 +1,12 @@
 """Cross-check report references against the local PDFs before publication."""
 
 import argparse
+from datetime import date
 import hashlib
 import json
 import os
 import re
+import sys
 import unicodedata
 from pathlib import Path
 
@@ -94,6 +96,107 @@ def verify_pdf(path, digest, quotes):
     print(f"PDF verified: {len(reader.pages)} pages, {len(quotes)} quoted views")
 
 
+def _index_anchored_pdf(raw):
+    anchored_dir = str(ROOT / "pilot" / "anchored")
+    if anchored_dir not in sys.path:
+        sys.path.insert(0, anchored_dir)
+    from source import index_pdf
+
+    return index_pdf(raw)
+
+
+def verify_anchored_pdf(report, path):
+    """Cross-check an anchored_reports.json entry against its local PDF (SHA-256, pages, pids, quotes)."""
+    name = report.get("source_file")
+    digest = report.get("report_id")
+    if not isinstance(name, str) or "/" in name or chr(92) in name or not name.endswith(".pdf"):
+        raise ValueError(f"Unexpected anchored source filename: {name!r}")
+    if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise ValueError(f"Unexpected anchored report SHA-256 for {name}")
+    date.fromisoformat(str(report.get("report_date") or ""))
+    if not path.is_file():
+        raise ValueError(f"Missing local PDF for anchored report: {name}")
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != digest:
+        raise ValueError(f"PDF hash does not match anchored report: {name}")
+
+    reader = PdfReader(path)
+    num_pages = len(reader.pages)
+    if num_pages < 1:
+        raise ValueError(f"PDF has no readable pages: {name}")
+
+    pages_hint = report.get("listing_pages") or num_pages
+    match = weekly_broker(name, pages=pages_hint)
+    manual = manual_identity(name, pdf_bytes=raw) if not match else None
+    broker = match[0] if match else (manual or {}).get("broker")
+    if not broker or report.get("broker") != broker:
+        raise ValueError(f"Anchored broker mismatch for {name}: {report.get('broker')!r} vs {broker!r}")
+
+    indexed = _index_anchored_pdf(raw)
+    if indexed["report_id"] != digest:
+        raise ValueError(f"Indexed PDF digest mismatch for {name}")
+    by_pid = {p["pid"]: p for p in indexed["paragraphs"]}
+
+    cards = report.get("cards")
+    if not isinstance(cards, list):
+        raise ValueError(f"Invalid cards list for {name}")
+
+    page_text = {}
+    evidence_count = 0
+    for card in cards:
+        bucket = card.get("bucket", "unknown")
+        evidences = card.get("evidence")
+        if not isinstance(evidences, list) or not evidences:
+            raise ValueError(f"Missing evidence for {name} / {bucket}")
+        for ev in evidences:
+            page = ev.get("page")
+            pid = ev.get("pid")
+            text = ev.get("text")
+            if type(page) is not int or not 1 <= page <= num_pages:
+                raise ValueError(f"Out-of-range page {page!r} for {name} / {bucket} ({pid})")
+            if not isinstance(pid, str) or pid not in by_pid:
+                raise ValueError(f"Unknown paragraph pid {pid!r} for {name} / {bucket}")
+            original = by_pid[pid]
+            if original["page"] != page:
+                raise ValueError(f"Page mismatch for {name} / {bucket} ({pid}): {page} != {original['page']}")
+            expected_text = original["text"][:180]
+            expected_excerpt = len(original["text"]) > 180
+            if text != expected_text or bool(ev.get("excerpt")) != expected_excerpt:
+                raise ValueError(f"Evidence text/excerpt mismatch for {name} / {bucket} ({pid})")
+            quote_norm = normalized(text)
+            if not quote_norm:
+                raise ValueError(f"Empty evidence text for {name} / {bucket} ({pid})")
+            if page not in page_text:
+                sheet = reader.pages[page - 1]
+                page_text[page] = [
+                    normalized(sheet.extract_text() or ""),
+                    normalized(sheet.extract_text(extraction_mode="layout") or ""),
+                ]
+            if not any(quote_norm in variant for variant in page_text[page]):
+                raise ValueError(f"Direct PDF page text mismatch for {name} / {bucket} ({pid}) on page {page}")
+            evidence_count += 1
+
+    print(f"Anchored PDF verified: {name} ({num_pages} pages, {len(cards)} cards, {evidence_count} evidence items)")
+    return {"source_file": name, "pages": num_pages, "cards": len(cards), "evidence": evidence_count}
+
+
+def verify_new_anchored_reports(before, after, inbox):
+    if not isinstance(before, list) or not isinstance(after, list):
+        raise ValueError("Anchored report archives must be JSON lists")
+    old_ids = {r["report_id"] for r in before}
+    after_ids = [r["report_id"] for r in after]
+    if len(after_ids) != len(set(after_ids)):
+        raise ValueError("Anchored report refresh introduced duplicate report_ids")
+    if not old_ids <= set(after_ids):
+        raise ValueError("Anchored report refresh removed previously published reports")
+    new_reports = [r for r in after if r["report_id"] not in old_ids]
+    results = []
+    for report in new_reports:
+        results.append(verify_anchored_pdf(report, inbox / report["source_file"]))
+    print(f"Pre-publication anchored PDF verification passed for {len(results)} new reports.")
+    return results
+
+
 def verify(target, inbox, data):
     if not re.fullmatch(r"[0-9]{1,12}", target):
         raise ValueError("Invalid selected report ID")
@@ -133,12 +236,23 @@ def verify_new_reports(before, after, inbox):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--previous", type=Path, help="Verify every new report against the previous dashboard")
+    parser.add_argument("--previous", type=Path, help="Verify every new report against the previous dashboard_data.json")
+    parser.add_argument("--anchored-previous", type=Path, help="Verify every new report against the previous anchored_reports.json")
+    parser.add_argument("--anchored", type=Path, default=ROOT / "anchored_reports.json", help="Path to current anchored_reports.json")
+    parser.add_argument("--inbox", type=Path, default=ROOT / "reports_inbox", help="Directory containing downloaded local PDFs")
     args = parser.parse_args()
-    with (ROOT / "dashboard_data.json").open(encoding="utf-8-sig") as stream:
-        data = json.load(stream)
-    if args.previous:
+    if args.anchored_previous:
+        with args.anchored_previous.open(encoding="utf-8-sig") as prev_stream:
+            before_anchored = json.load(prev_stream)
+        with args.anchored.open(encoding="utf-8-sig") as cur_stream:
+            after_anchored = json.load(cur_stream)
+        verify_new_anchored_reports(before_anchored, after_anchored, args.inbox)
+    elif args.previous:
+        with (ROOT / "dashboard_data.json").open(encoding="utf-8-sig") as stream:
+            data = json.load(stream)
         with args.previous.open(encoding="utf-8-sig") as stream:
-            verify_new_reports(json.load(stream), data, ROOT / "reports_inbox")
+            verify_new_reports(json.load(stream), data, args.inbox)
     else:
-        verify(os.environ["NXNY_REPORT_ID"], ROOT / "reports_inbox", data)
+        with (ROOT / "dashboard_data.json").open(encoding="utf-8-sig") as stream:
+            data = json.load(stream)
+        verify(os.environ["NXNY_REPORT_ID"], args.inbox, data)
